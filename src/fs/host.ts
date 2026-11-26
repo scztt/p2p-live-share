@@ -4,13 +4,23 @@ import type { Connection } from '../sync/connection'
 import type { FileChangeEvent, TrackContentRequest } from './common'
 import picomatch from 'picomatch'
 import { onScopeDispose, useDisposable } from 'reactive-vscode'
-import { Disposable, FileChangeType, RelativePattern, Uri, workspace } from 'vscode'
+import { Disposable, FileChangeType, FilePermission, FileSystemError, RelativePattern, Uri, workspace } from 'vscode'
 import * as Y from 'yjs'
+import { isExternalTrackUri } from '../sync/share'
 import { forceUpdateContent, fsErrorWrapper, setupTextDocumentUpdater, useTextDocumentWatcher, useUndoRedo } from './common'
 import { DocUndoManager } from './undo-manager'
 
 export function useHostFs(connection: Connection) {
   const { toHostUri, toTrackUri } = connection
+
+  // Files outside the workspace folders are shared read-only.
+  function toWritableHostUri(uri: string) {
+    const uri_ = Uri.parse(uri)
+    if (isExternalTrackUri(uri_)) {
+      throw FileSystemError.NoPermissions(uri_)
+    }
+    return toHostUri(uri_)
+  }
 
   const files = new Map<string, {
     doc: Y.Doc
@@ -32,7 +42,7 @@ export function useHostFs(connection: Connection) {
   recv((update, peerId, meta) => {
     const [uri, reason] = meta!
     const file = files.get(uri)
-    if (file)
+    if (file && !isExternalTrackUri(Uri.parse(uri)))
       Y.applyUpdateV2(file.doc, update, { reason, peerId })
   })
 
@@ -78,7 +88,7 @@ export function useHostFs(connection: Connection) {
   async function saveContent(uri: string) {
     const file = files.get(uri)
     if (file) {
-      const uri_ = toHostUri(Uri.parse(uri))
+      const uri_ = toWritableHostUri(uri)
       const document = await workspace.openTextDocument(uri_)
       await document.save()
     }
@@ -153,8 +163,9 @@ export function useHostFs(connection: Connection) {
   }
 
   async function fsStat(uri: string) {
-    const uri_ = toHostUri(Uri.parse(uri))
-    return await workspace.fs.stat(uri_)
+    const uri_ = Uri.parse(uri)
+    const stat = await workspace.fs.stat(toHostUri(uri_))
+    return isExternalTrackUri(uri_) ? { ...stat, permissions: FilePermission.Readonly } : stat
   }
 
   async function fsReadDirectory(uri: string) {
@@ -163,7 +174,7 @@ export function useHostFs(connection: Connection) {
   }
 
   async function fsCreateDirectory(uri: string) {
-    const uri_ = toHostUri(Uri.parse(uri))
+    const uri_ = toWritableHostUri(uri)
     await workspace.fs.createDirectory(uri_)
   }
 
@@ -181,6 +192,7 @@ export function useHostFs(connection: Connection) {
     readonly create: boolean
     readonly overwrite: boolean
   }) {
+    const uri_ = toWritableHostUri(uri)
     const file = files.get(uri)
     if (file) {
       // Rare. Only happens when the file is being edited by a guest who doesn't open the file in the editor
@@ -188,18 +200,17 @@ export function useHostFs(connection: Connection) {
       return
     }
 
-    const uri_ = toHostUri(Uri.parse(uri))
     await workspace.fs.writeFile(uri_, content)
   }
 
   async function fsDelete(uri: string, options: { readonly recursive: boolean }) {
-    const uri_ = toHostUri(Uri.parse(uri))
+    const uri_ = toWritableHostUri(uri)
     await workspace.fs.delete(uri_, options)
   }
 
   async function fsRename(oldUri: string, newUri: string, options: { readonly overwrite: boolean }) {
-    const oldUri_ = toHostUri(Uri.parse(oldUri))
-    const newUri_ = toHostUri(Uri.parse(newUri))
+    const oldUri_ = toWritableHostUri(oldUri)
+    const newUri_ = toWritableHostUri(newUri)
     await workspace.fs.rename(oldUri_, newUri_, options)
   }
 

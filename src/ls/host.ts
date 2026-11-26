@@ -44,7 +44,9 @@ export function useHostLs(connection: Connection) {
 
 function setupConnection(lc: lsp.Connection, c: Connection) {
   const p2c = protocolConverter(uri => c.toHostUri(Uri.parse(uri)), true, true, true)
-  const c2p = codeConverter(uri => (c.toTrackUri(uri) ?? uri).toString())
+  // Results may point outside the workspace (a library, an SDK). Those files
+  // are shared read-only so guests can open them.
+  const c2p = codeConverter(uri => (c.toTrackUri(uri, { external: true }) ?? uri).toString())
   const c2pExt = c2pExtension(c2p)
 
   lc.onInitialize(() => {

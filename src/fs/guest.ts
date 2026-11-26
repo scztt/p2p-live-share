@@ -4,8 +4,9 @@ import type { GuestFunctions, HostFunctions } from '../rpc/types'
 import type { Connection } from '../sync/connection'
 import type { FileChangeEvent } from './common'
 import { computed, defineConfig, onScopeDispose, useDisposable } from 'reactive-vscode'
-import { FileType, Uri, workspace } from 'vscode'
+import { FilePermission, FileType, Uri, workspace } from 'vscode'
 import * as Y from 'yjs'
+import { isExternalTrackUri } from '../sync/share'
 import { forceUpdateContent, handleFsError, setupTextDocumentUpdater, useTextDocumentWatcher, useUndoRedo } from './common'
 import { CustomUriScheme, useFsProvider } from './provider'
 import { DocUndoManager } from './undo-manager'
@@ -135,6 +136,7 @@ export function useGuestFs(connection: Connection, rpc: BirpcReturn<HostFunction
           ctime: file.ctime ??= handleFsError(await rpc.fsStat(uri.toString())).ctime,
           mtime: file.mtime,
           size: file.doc.getText().length,
+          permissions: isExternalTrackUri(uri) ? FilePermission.Readonly : undefined,
         }
       }
       return handleFsError(await rpc.fsStat(uri.toString()))

@@ -3,10 +3,10 @@ import type { TargetPeers } from 'trystero'
 import type { Event } from 'vscode'
 import type { ConnectionConfig } from './share'
 import { nanoid } from 'nanoid'
-import { Uri, window, workspace } from 'vscode'
+import { FileSystemError, Uri, window, workspace } from 'vscode'
 import { onSessionClosed } from '../session'
 import { normalizeUint8Array } from '../utils'
-import { makeTrackUri, parseTrackUri } from './share'
+import { makeExternalTrackUri, makeTrackUri, parseTrackUri } from './share'
 import { useTrysteroConnection } from './trystero'
 import { useWebSocketGuestConnection } from './ws/guest'
 
@@ -92,6 +92,9 @@ export function useConnection(config: ConnectionConfig) {
     })
   })
 
+  // Host files outside the workspace folders that guests were given references to.
+  const externalFiles = new Set<string>()
+
   const [sendPing, recvPing] = makeAction<string>('__ping__')
   const [sendPong, recvPong] = makeAction<string>('__pong__')
   const activePings = new Map<string, {
@@ -130,13 +133,34 @@ export function useConnection(config: ConnectionConfig) {
         }),
       ])
     },
-    toTrackUri(uri: Uri) {
-      return makeTrackUri(config, uri)
+    /**
+     * With `external`, a host file outside the workspace folders is shared
+     * read-only instead of being left unshared. Only pass it where the URI is
+     * about to be sent to guests as a reference they may need to open, such
+     * as a language service result.
+     */
+    toTrackUri(uri: Uri, options?: { external?: boolean }) {
+      const tracked = makeTrackUri(config, uri)
+      if (tracked || !options?.external) {
+        return tracked
+      }
+      const external = makeExternalTrackUri(config, uri)
+      if (external) {
+        externalFiles.add(uri.toString())
+      }
+      return external
     },
     toHostUri(uri: Uri) {
       const parsed = parseTrackUri(uri)
       if (!parsed) {
         throw new Error(`Invalid URI: ${uri.toString()}`)
+      }
+      if (parsed.external) {
+        const hostUri = Uri.from({ scheme: 'file', path: parsed.path })
+        if (!externalFiles.has(hostUri.toString())) {
+          throw FileSystemError.FileNotFound(uri)
+        }
+        return hostUri
       }
       const folder = workspace.workspaceFolders?.[parsed.workspace]
       if (!folder) {

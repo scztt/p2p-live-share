@@ -33,7 +33,26 @@ export function makeTrackUri(config: ConnectionConfig, uri_: Uri) {
   })
 }
 
-export function parseTrackUri(uri: Uri): ConnectionConfig & { path: string } | null {
+// In place of a workspace folder index, marks a host file outside every
+// workspace folder. Guests can only read such files.
+const ExternalFolder = 'external'
+
+export function makeExternalTrackUri(config: ConnectionConfig, uri: Uri) {
+  if (uri.scheme !== 'file' || uri.authority) {
+    return null
+  }
+  return Uri.from({
+    scheme: CustomUriScheme,
+    authority: `${config.type}.${config.roomId}.${config.domain}|${ExternalFolder}`,
+    path: uri.path,
+  })
+}
+
+export function isExternalTrackUri(uri: Uri) {
+  return parseTrackUri(uri)?.external === true
+}
+
+export function parseTrackUri(uri: Uri): ConnectionConfig & { path: string, external: boolean } | null {
   if (uri.scheme !== CustomUriScheme) {
     return null
   }
@@ -52,6 +71,7 @@ export function parseTrackUri(uri: Uri): ConnectionConfig & { path: string } | n
     roomId,
     domain,
     workspace: +folderIndex || 0,
+    external: folderIndex === ExternalFolder,
   }
 }
 
