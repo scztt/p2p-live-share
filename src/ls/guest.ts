@@ -22,6 +22,11 @@ export function useGuestLs(connection: Connection, hostId: string) {
     {
       documentSelector: [{ scheme: CustomUriScheme }],
       revealOutputChannelOn: RevealOutputChannelOn.Debug,
+      // Render the HTML subset VS Code allows in hovers, as the host does.
+      // Command links stay disabled: they would run on the guest.
+      markdown: {
+        supportHtml: true,
+      },
       middleware: {
       },
       errorHandler: {
