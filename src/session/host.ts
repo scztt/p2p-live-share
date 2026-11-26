@@ -3,6 +3,7 @@ import type { HostMeta } from './types'
 import process from 'node:process'
 import { effectScope, watch } from 'reactive-vscode'
 import * as Y from 'yjs'
+import { useSessionServices } from '../api'
 import { useHostDiagnostics } from '../diagnostics/host'
 import { useHostFs } from '../fs/host'
 import { useHostLs } from '../ls/host'
@@ -52,6 +53,7 @@ export async function createHostSession(config: ConnectionConfig) {
     const tunnels = useTunnels(connection, doc)
     useWebview().useChat(connection)
     useUsers().useCurrentUser(connection, doc)
+    const services = useSessionServices(connection, connection.selfId)
 
     return {
       role: 'host' as const,
@@ -60,6 +62,7 @@ export async function createHostSession(config: ConnectionConfig) {
       connection,
       doc,
       scope,
+      services,
       shadowTerminals: terminals.shadowTerminals,
       tunnels,
     }

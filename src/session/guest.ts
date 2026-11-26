@@ -3,6 +3,7 @@ import type { HostMeta } from './types'
 import { effectScope, watchEffect } from 'reactive-vscode'
 import { ProgressLocation, window } from 'vscode'
 import * as Y from 'yjs'
+import { useSessionServices } from '../api'
 import { useGuestDiagnostics } from '../diagnostics/guest'
 import { useGuestFs } from '../fs/guest'
 import { useGuestLs } from '../ls/guest'
@@ -79,6 +80,7 @@ export async function createGuestSession(config: ConnectionConfig) {
     const tunnels = useTunnels(connection, doc)
     useWebview().useChat(connection)
     useUsers().useCurrentUser(connection, doc)
+    const services = useSessionServices(connection, hostId)
 
     watchEffect(() => {
       if (!connection.peers.value.includes(hostId)) {
@@ -98,6 +100,7 @@ export async function createGuestSession(config: ConnectionConfig) {
       connection,
       doc,
       scope,
+      services,
       shadowTerminals,
       tunnels,
     }

@@ -1,4 +1,5 @@
 import { defineExtension } from 'reactive-vscode'
+import { useExtensionApi } from './api'
 import { useFsProvider } from './fs/provider'
 import { useActiveSession } from './session'
 import { useParticipantsTree } from './ui/participants'
@@ -18,4 +19,6 @@ export const { activate, deactivate } = defineExtension(() => {
   useParticipantsTree()
   useTerminalsTree()
   useTunnelsTree()
+
+  return useExtensionApi()
 })

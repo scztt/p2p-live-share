@@ -71,6 +71,28 @@ The host can directly listen for incoming WebSocket connections without a relay 
 
 </details>
 
+## For Extension Authors
+
+Other extensions can take part in a session through the API this extension returns when it activates. The types are in [`src/api/types.ts`](src/api/types.ts), which depends only on `vscode` and can be copied as is.
+
+```ts
+const api = await vscode.extensions.getExtension<P2PLiveShareApi>('kermanx.p2p-live-share')?.activate()
+
+api?.onDidChangeSession((session) => {
+  if (!session)
+    return
+  const service = session.getService('my-extension')
+  if (session.role === 'host') {
+    service.onRequest('greet', (name, sender) => `Hello ${name}, from the host to ${sender}`)
+  }
+  else {
+    service.request('greet', 'guest').then(reply => console.log(reply))
+  }
+})
+```
+
+Each participant's extension opens its end of a service with the same name. Requests go to the host unless another participant is given, and notifications go to everyone else unless some are given. Messages travel over the session's own connection. Any guest can call a host's service, so validate what it receives.
+
 ## Disclaimer
 
 This project is released under the MIT License. It is not affiliated with, endorsed by, or sponsored by Microsoft Corporation.
