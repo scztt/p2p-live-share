@@ -53,10 +53,12 @@ function setupConnection(lc: lsp.Connection, c: Connection) {
     return {
       capabilities: {
         hoverProvider: true,
+        declarationProvider: true,
         definitionProvider: true,
         typeDefinitionProvider: true,
         referencesProvider: true,
         implementationProvider: true,
+        documentHighlightProvider: true,
         completionProvider: { triggerCharacters: ['.'] },
         signatureHelpProvider: { triggerCharacters: ['(', ','] },
         documentSymbolProvider: true,
@@ -71,6 +73,9 @@ function setupConnection(lc: lsp.Connection, c: Connection) {
         renameProvider: true,
         documentLinkProvider: { resolveProvider: !1 },
         colorProvider: true,
+        foldingRangeProvider: true,
+        selectionRangeProvider: true,
+        inlayHintProvider: true,
         executeCommandProvider: { commands: [] },
         codeLensProvider: { resolveProvider: true },
       },
@@ -109,6 +114,19 @@ function setupConnection(lc: lsp.Connection, c: Connection) {
     ) as vscode.Definition | vscode.DefinitionLink[] | undefined
 
     return c2pExt.asDefinitionResult(definitions)
+  })
+
+  lc.onDeclaration(async (params) => {
+    const uri = p2c.asUri(params.textDocument.uri)
+    const position = p2c.asPosition(params.position)
+
+    const declarations = await commands.executeCommand(
+      'vscode.executeDeclarationProvider',
+      uri,
+      position,
+    ) as vscode.Location[] | vscode.LocationLink[] | undefined
+
+    return c2pExt.asDefinitionResult(declarations)
   })
 
   lc.onTypeDefinition(async (params) => {
@@ -351,6 +369,48 @@ function setupConnection(lc: lsp.Connection, c: Connection) {
     }
   })
 
+  lc.onFoldingRanges(async (params) => {
+    const uri = p2c.asUri(params.textDocument.uri)
+
+    const ranges = await commands.executeCommand(
+      'vscode.executeFoldingRangeProvider',
+      uri,
+    ) as vscode.FoldingRange[] | undefined
+
+    // Answering nothing, rather than an empty list, keeps the guest's
+    // indentation-based folding when the host has no folding provider.
+    if (!ranges?.length) {
+      return null
+    }
+    return ranges.map(r => c2pExt.asFoldingRange(r))
+  })
+
+  lc.onSelectionRanges(async (params) => {
+    const uri = p2c.asUri(params.textDocument.uri)
+    const positions = params.positions.map(p => p2c.asPosition(p))
+
+    const ranges = await commands.executeCommand(
+      'vscode.executeSelectionRangeProvider',
+      uri,
+      positions,
+    ) as vscode.SelectionRange[] | undefined
+
+    return ranges?.map(r => c2pExt.asSelectionRange(r))
+  })
+
+  lc.languages.inlayHint.on(async (params) => {
+    const uri = p2c.asUri(params.textDocument.uri)
+    const range = p2c.asRange(params.range)
+
+    const hints = await commands.executeCommand(
+      'vscode.executeInlayHintProvider',
+      uri,
+      range,
+    ) as vscode.InlayHint[] | undefined
+
+    return hints?.map(h => c2pExt.asInlayHint(h))
+  })
+
   lc.onCodeLens(async (params) => {
     const uri = p2c.asUri(params.textDocument.uri)
 
@@ -412,6 +472,43 @@ function c2pExtension(c2p: CodeConverter) {
       locationLink.targetSelectionRange ? c2p.asRange(locationLink.targetSelectionRange) : c2p.asRange(locationLink.targetRange),
       locationLink.originSelectionRange ? c2p.asRange(locationLink.originSelectionRange) : undefined,
     )
+  }
+
+  function asFoldingRange(range: vscode.FoldingRange): lsp.FoldingRange {
+    const result = lsp.FoldingRange.create(range.start, range.end)
+    switch (range.kind) {
+      case vscode.FoldingRangeKind.Comment:
+        result.kind = lsp.FoldingRangeKind.Comment
+        break
+      case vscode.FoldingRangeKind.Imports:
+        result.kind = lsp.FoldingRangeKind.Imports
+        break
+      case vscode.FoldingRangeKind.Region:
+        result.kind = lsp.FoldingRangeKind.Region
+        break
+    }
+    return result
+  }
+
+  function asSelectionRange(range: vscode.SelectionRange): lsp.SelectionRange {
+    return lsp.SelectionRange.create(
+      c2p.asRange(range.range),
+      range.parent ? asSelectionRange(range.parent) : undefined,
+    )
+  }
+
+  function asInlayHint(hint: vscode.InlayHint): lsp.InlayHint {
+    const result = c2p.asInlayHint(hint)
+    // Label commands run on the host, as code lens commands do.
+    if (typeof hint.label !== 'string' && Array.isArray(result.label)) {
+      const parts = result.label
+      hint.label.forEach((part, i) => {
+        if (part.command) {
+          parts[i].command = asCommand(part.command)
+        }
+      })
+    }
+    return result
   }
 
   function asDocumentHighlightKind(kind: vscode.DocumentHighlightKind): lsp.DocumentHighlightKind {
@@ -503,6 +600,9 @@ function c2pExtension(c2p: CodeConverter) {
   return {
     asCommand,
     executeCommand,
+    asFoldingRange,
+    asSelectionRange,
+    asInlayHint,
     asHover(hover: vscode.Hover | null): lsp.Hover | null {
       if (hover == null) {
         return null
