@@ -3,7 +3,7 @@ name: Build
 on:
   push:
     branches:
-      - main
+      - '**'
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -42,8 +42,20 @@ jobs:
           chmod +x build.sh
           ./build.sh
 
+      - name: Name Artifact
+        id: artifact
+        env:
+          REF_NAME: ${{ github.head_ref || github.ref_name }}
+        run: |
+          # Artifact names may not contain / \ : < > | * ? " so flatten the branch name.
+          echo "name=VSIX-Package-${REF_NAME//[\/\\:<>|*?\"]/-}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: VSIX-Package
-          path: '*.vsix'
+          name: ${{ steps.artifact.outputs.name }}
+          path: |
+            *.vsix
+            src/sync/ws/go/ws-server
+            src/sync/ws/go/serverless.zip
+          if-no-files-found: error
